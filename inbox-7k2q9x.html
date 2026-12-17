@@ -81,17 +81,25 @@ function add(m, live) {
   }
 }
 
-// Backfill anything sent while this page was closed (ntfy keeps ~12h)
-fetch("https://ntfy.sh/" + TOPIC + "/json?poll=1&since=all")
-  .then(r => r.text())
-  .then(t => { t.split("\n").filter(Boolean).forEach(l => { try { add(JSON.parse(l), false); } catch {} }); render(); })
-  .catch(() => render());
-
-// Live stream
-const es = new EventSource("https://ntfy.sh/" + TOPIC + "/sse");
-es.onopen = () => { statusEl.textContent = "Live: new tases show up instantly"; dot.className = "dot live"; };
-es.onerror = () => { statusEl.textContent = "Reconnecting…"; dot.className = "dot"; };
-es.onmessage = e => { try { add(JSON.parse(e.data), true); } catch {} };
+const HOSTS = ["https://ntfy.envs.net/", "https://ntfy.sh/"];
+let liveCount = 0;
+function setStatus() {
+  statusEl.textContent = liveCount ? "Live: new tases show up instantly" : "Reconnecting…";
+  dot.className = liveCount ? "dot live" : "dot";
+}
+for (const host of HOSTS) {
+  // Backfill anything sent while this page was closed (kept ~12h)
+  fetch(host + TOPIC + "/json?poll=1&since=all")
+    .then(r => r.text())
+    .then(t => { t.split("\n").filter(Boolean).forEach(l => { try { add(JSON.parse(l), false); } catch {} }); render(); })
+    .catch(() => {});
+  // Live stream
+  const es = new EventSource(host + TOPIC + "/sse");
+  let up = false;
+  es.onopen = () => { if (!up) { up = true; liveCount++; } setStatus(); };
+  es.onerror = () => { if (up) { up = false; liveCount--; } setStatus(); };
+  es.onmessage = e => { try { add(JSON.parse(e.data), true); } catch {} };
+}
 
 document.getElementById("alerts").addEventListener("click", e => {
   try { ctx = ctx || new AudioContext(); ctx.resume(); } catch {}
