@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tase inbox</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:#0f1d3a;color:#fff4e6;font-family:system-ui,sans-serif;padding:40px 20px}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-family:"Archivo Black","Arial Black",sans-serif;text-transform:uppercase;font-size:clamp(28px,7vw,48px);margin:0}
+#count{font-family:"Archivo Black","Arial Black",sans-serif;font-size:clamp(56px,16vw,104px);line-height:1;color:#e63946;margin:0}
+.sub{opacity:.75;margin:0}
+button{align-self:flex-start;background:#fff4e6;color:#0f1d3a;border:0;border-radius:999px;padding:12px 20px;font-weight:700;font-size:16px;cursor:pointer}
+.row{display:flex;justify-content:space-between;gap:12px;background:rgba(255,244,230,.07);border-left:4px solid #e63946;padding:12px 14px;border-radius:10px}
+.row.new{animation:n 1.2s ease-out}
+@keyframes n{0%{background:rgba(230,57,70,.55)}100%{background:rgba(255,244,230,.07)}}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#888;margin-right:6px}
+.dot.live{background:#4ade80}
+</style>
+</head>
+<body>
+<main>
+<h1>Tase inbox</h1>
+<p id="count">0</p>
+<p class="sub"><span class="dot" id="dot"></span><span id="status">Connecting…</span></p>
+<button id="alerts">Turn on sound + notifications</button>
+<div id="list"></div>
+</main>
+<script>
+{
+const TOPIC = "tase-4afd72451b23c1869e";
+const KEY = "tase-history";
+let seen = {};
+try { seen = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+const list = document.getElementById("list"), countEl = document.getElementById("count"),
+  statusEl = document.getElementById("status"), dot = document.getElementById("dot");
+let ctx = null, alertsOn = false;
+
+function ago(t) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return new Date(t * 1000).toLocaleString();
+}
+function render(freshId) {
+  const items = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 200);
+  countEl.textContent = Object.keys(seen).length;
+  document.title = "(" + Object.keys(seen).length + ") Tase inbox";
+  list.innerHTML = items.length ? "" : '<p class="sub">No tases yet.</p>';
+  for (const [id, t] of items) {
+    const d = document.createElement("div");
+    d.className = id === freshId ? "row new" : "row";
+    const a = document.createElement("span"); a.textContent = "⚡ Someone tased you";
+    const b = document.createElement("span"); b.textContent = ago(t); b.style.opacity = ".7";
+    d.append(a, b); list.appendChild(d);
+  }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch {} }
+function beep() {
+  if (!ctx || !alertsOn) return;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "square";
+  o.frequency.setValueAtTime(880, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + .25);
+  g.gain.setValueAtTime(.15, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .3);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + .3);
+}
+function add(m, live) {
+  if (m.event !== "message" || seen[m.id]) return;
+  seen[m.id] = m.time; save(); render(live ? m.id : null);
+  if (live) {
+    beep();
+    if (alertsOn && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("⚡ Someone tased you!"); } catch {}
+    }
+  }
+}
+
+// Backfill anything sent while this page was closed (ntfy keeps ~12h)
+fetch("https://ntfy.sh/" + TOPIC + "/json?poll=1&since=all")
+  .then(r => r.text())
+  .then(t => { t.split("\n").filter(Boolean).forEach(l => { try { add(JSON.parse(l), false); } catch {} }); render(); })
+  .catch(() => render());
+
+// Live stream
+const es = new EventSource("https://ntfy.sh/" + TOPIC + "/sse");
+es.onopen = () => { statusEl.textContent = "Live: new tases show up instantly"; dot.className = "dot live"; };
+es.onerror = () => { statusEl.textContent = "Reconnecting…"; dot.className = "dot"; };
+es.onmessage = e => { try { add(JSON.parse(e.data), true); } catch {} };
+
+document.getElementById("alerts").addEventListener("click", e => {
+  try { ctx = ctx || new AudioContext(); ctx.resume(); } catch {}
+  alertsOn = true;
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  e.target.remove();
+});
+setInterval(() => render(), 15000);
+render();
+}
+</script>
+</body>
+</html>
