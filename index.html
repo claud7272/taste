@@ -47,7 +47,7 @@ btn.addEventListener("click", async () => {
     wrap.appendChild(s); setTimeout(() => s.remove(), 700);
   }
   try {
-    const r = await fetch("https://ntfy.sh/" + TOPIC, { method: "POST", body: "Someone tased you!", headers: { Title: "TASED", Tags: "zap" } });
+    const r = await fetch("https://ntfy.sh/" + TOPIC + "?title=TASED&tags=zap", { method: "POST", body: "Someone tased you!" });
     msg.textContent = r.ok ? lines[Math.floor(Math.random() * lines.length)] : "Didn't go through, try again.";
   } catch { msg.textContent = "Didn't go through, try again."; }
   setTimeout(() => { busy = false; btn.classList.remove("down"); }, 900);
